@@ -92,9 +92,51 @@ pub fn peers_stale() -> bool {
     age.map(|a| a.as_secs() > 600).unwrap_or(true)
 }
 
+/// Cache des machines après une connexion authentifiée venue de `ip` : `None` si rien ne change.
+/// Une machine qui nous joint avec la clé d'appairage est forcément des nôtres ; retenir son adresse
+/// permet de la retrouver même quand son annonce Bonjour ne nous parvient pas.
+pub fn with_learned_peer(cached: &[SocketAddr], ip: std::net::IpAddr) -> Option<Vec<SocketAddr>> {
+    if ip.is_loopback() {
+        return None;
+    }
+    let addr = SocketAddr::new(ip, crate::proto::DEFAULT_PORT);
+    if cached.contains(&addr) {
+        return None;
+    }
+    let mut out = cached.to_vec();
+    out.push(addr);
+    Some(out)
+}
+
+/// Retient l'adresse d'une machine qui vient de se connecter avec la bonne clé.
+pub fn learn_peer(ip: std::net::IpAddr) {
+    if let Some(peers) = with_learned_peer(&load_peers(), ip) {
+        save_peers(&peers);
+    }
+}
+
 pub fn save_peers(peers: &[SocketAddr]) {
     if let Ok(d) = data_dir() {
         let s: Vec<String> = peers.iter().map(|p| p.to_string()).collect();
         let _ = fs::write(d.join("peers"), s.join("\n"));
+    }
+}
+
+#[cfg(test)]
+mod learn_tests {
+    use super::*;
+
+    #[test]
+    fn authenticated_peer_is_remembered_once() {
+        let ip: std::net::IpAddr = "192.168.1.20".parse().unwrap();
+        let learned = with_learned_peer(&[], ip).expect("adresse nouvelle : à enregistrer");
+        assert_eq!(learned, vec!["192.168.1.20:47600".parse::<std::net::SocketAddr>().unwrap()]);
+        assert!(with_learned_peer(&learned, ip).is_none(), "déjà connue : pas d'écriture");
+    }
+
+    #[test]
+    fn loopback_is_never_learned() {
+        assert!(with_learned_peer(&[], "127.0.0.1".parse().unwrap()).is_none());
+        assert!(with_learned_peer(&[], "::1".parse().unwrap()).is_none());
     }
 }

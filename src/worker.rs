@@ -123,7 +123,11 @@ fn handle(stream: TcpStream, state: Arc<Mutex<Status>>) -> Result<()> {
     stream.set_write_timeout(Some(Duration::from_secs(30)))?;
     // Clé relue à chaque connexion : un nouvel appairage est pris en compte sans redémarrage.
     let key = config::require_key()?;
+    let peer_ip = stream.peer_addr().ok().map(|a| a.ip());
     let mut conn = Secure::accept(stream, &key)?;
+    if let Some(ip) = peer_ip {
+        config::learn_peer(ip);
+    }
     let request = conn.recv()?;
     conn.stream().set_read_timeout(Some(Duration::from_secs(60)))?;
     let snapshot = || {
