@@ -84,6 +84,10 @@ pub fn run(code: Option<String>, open: bool) -> Result<()> {
         }
         if cfg!(target_os = "macos") {
             quiet(Command::new("xattr").args(["-d", "com.apple.quarantine"]).arg(&dest));
+            // Copié depuis `Echoes.app` signée avec un certificat, le programme garde une signature qui renvoie
+            // à l'Info.plist de l'app : hors de l'app elle est invalide, et un Mac Apple Silicon refuse alors de
+            // le lancer. Signature ad hoc de la copie.
+            quiet(Command::new("codesign").args(["--force", "--sign", "-"]).arg(&dest));
         }
     }
     let path_note = ensure_path()?;
