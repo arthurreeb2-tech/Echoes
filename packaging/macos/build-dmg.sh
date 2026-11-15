@@ -13,7 +13,9 @@ chmod +x "$app/Contents/MacOS/Echoes"
 mkdir -p "$app/Contents/Resources"
 cp "$here/Echoes.icns" "$app/Contents/Resources/"
 sed "s/__VERSION__/$version/g" "$here/Info.plist" > "$app/Contents/Info.plist"
-codesign --force --sign - "$app"
+# Signature ad hoc par défaut (CI). Avec ECHOES_SIGN_IDENTITY (ex. un certificat « Apple Development »),
+# l'app garde la même identité d'un build à l'autre : macOS conserve alors l'autorisation « réseau local ».
+codesign --force --timestamp=none --sign "${ECHOES_SIGN_IDENTITY:--}" "$app"
 ln -s /Applications "$work/Echoes/Applications"
 hdiutil create -volname "Echoes" -srcfolder "$work/Echoes" -ov -format UDZO "$out"
 rm -rf "$work"
