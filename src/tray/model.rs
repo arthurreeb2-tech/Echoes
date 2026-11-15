@@ -80,6 +80,7 @@ pub fn summarize(me: Option<&Status>, known: &[Machine], peers_online: &[Status]
     let tooltip = match (service_up, best_free) {
         (false, _) => "Echoes — service arrêté".to_string(),
         (true, Some(p)) => format!("Echoes — {online} machines en ligne, {} libre", p.name),
+        (true, None) if peers.is_empty() => "Echoes — aucune autre machine en ligne".to_string(),
         (true, None) => "Echoes — aucune autre machine libre".to_string(),
     };
 
@@ -192,6 +193,7 @@ mod tests {
         let s = summarize(Some(&me), &[], &[mini], &[], true, true, NOW);
         assert!(matches!(s.light, Light::Orange));
         assert!(s.machines[1].label.contains("occupée"));
+        assert_eq!(s.tooltip, "Echoes — aucune autre machine libre");
     }
 
     #[test]
@@ -204,6 +206,14 @@ mod tests {
         assert!(row.label.ends_with("hors ligne"));
         assert!(!row.online);
         assert_eq!(s.machines.len(), 2, "cette machine n'est pas répétée comme hors ligne");
+    }
+
+    #[test]
+    fn no_peer_online_says_so() {
+        let me = imac();
+        let s = summarize(Some(&me), &[], &[], &[], true, true, NOW);
+        assert!(matches!(s.light, Light::Orange));
+        assert_eq!(s.tooltip, "Echoes — aucune autre machine en ligne");
     }
 
     #[test]
