@@ -95,17 +95,30 @@ pub fn known_addrs() -> Vec<SocketAddr> {
     known
 }
 
+/// Cache des machines à écrire après une recherche. Une recherche qui ne trouve personne (machine qui
+/// redémarre, Bonjour trop lent sur une machine chargée) garde les adresses connues : les effacer
+/// condamnerait les recherches suivantes à repartir de zéro.
+fn next_peers(old: &[SocketAddr], found: &[SocketAddr]) -> Vec<SocketAddr> {
+    if found.is_empty() {
+        old.to_vec()
+    } else {
+        found.to_vec()
+    }
+}
+
 /// Machines joignables. `fresh` force une recherche réseau au lieu des dernières machines connues.
 pub fn find(key: &[u8; 32], me: &str, fresh: bool) -> Vec<(SocketAddr, Status)> {
+    let cached = config::load_peers();
     let mut known = static_hosts();
-    known.extend(config::load_peers());
+    known.extend(cached.iter().copied());
     let mut found = if fresh { vec![] } else { probe_all(&known, key, me) };
     if found.is_empty() || config::peers_stale() {
-        known.extend(discover::browse(Duration::from_millis(if fresh { 1500 } else { 800 })));
+        // 1,5 s : sur une machine chargée, 0,8 s ne suffisait pas toujours à résoudre les autres.
+        known.extend(discover::browse(Duration::from_millis(1500)));
         known.sort();
         known.dedup();
         found = probe_all(&known, key, me);
-        config::save_peers(&found.iter().map(|(a, _)| *a).collect::<Vec<_>>());
+        config::save_peers(&next_peers(&cached, &found.iter().map(|(a, _)| *a).collect::<Vec<_>>()));
     }
     found.sort_by(|a, b| b.1.score().total_cmp(&a.1.score()));
     found
@@ -383,5 +396,18 @@ fn safe_to_write(dest: &Path, sent: Option<&Entry>) -> bool {
         (Some(_), Err(_)) => false,
         (None, Ok(_)) => false,
         (None, Err(_)) => !dest.exists(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_search_keeps_peer_cache() {
+        let old: Vec<SocketAddr> = vec!["192.168.1.25:47600".parse().unwrap()];
+        assert_eq!(next_peers(&old, &[]), old, "une recherche ratée ne doit pas effacer les machines connues");
+        let found: Vec<SocketAddr> = vec!["192.168.1.30:47600".parse().unwrap()];
+        assert_eq!(next_peers(&old, &found), found);
     }
 }
