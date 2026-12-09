@@ -70,9 +70,21 @@ fn static_hosts() -> Vec<SocketAddr> {
 }
 
 fn parse_host(s: &str) -> Result<SocketAddr> {
+    parse_host_all(s)?.into_iter().next().ok_or_else(|| anyhow!("machine introuvable : {}", s.trim()))
+}
+
+/// Toutes les adresses d'un nom, IPv4 d'abord : le service écoute en IPv4 (`worker::bind`),
+/// alors qu'un nom `.home` ou `.local` se résout souvent d'abord en IPv6.
+fn parse_host_all(s: &str) -> Result<Vec<SocketAddr>> {
     let s = s.trim();
     let full = if s.contains(':') { s.to_string() } else { format!("{s}:{}", crate::proto::DEFAULT_PORT) };
-    full.to_socket_addrs()?.next().ok_or_else(|| anyhow!("machine introuvable : {s}"))
+    let mut addrs: Vec<SocketAddr> = full.to_socket_addrs()?.collect();
+    addrs.sort_by_key(|a| !a.is_ipv4());
+    addrs.dedup();
+    if addrs.is_empty() {
+        bail!("machine introuvable : {s}");
+    }
+    Ok(addrs)
 }
 
 /// Machines joignables. `fresh` force une recherche réseau au lieu des dernières machines connues.
@@ -177,8 +189,22 @@ fn choose_and_run(opts: &RunOpts, rec: &mut Record) -> Result<i32> {
     let my_id = config::machine_id()?;
     let candidates = match &opts.host {
         Some(h) => {
-            let addr = parse_host(h)?;
-            vec![(addr, probe(addr, &key).with_context(|| format!("{h} injoignable"))?)]
+            // On essaie chaque adresse du nom (IPv4 d'abord) jusqu'à trouver celle qui répond.
+            let mut last = None;
+            let mut hit = None;
+            for addr in parse_host_all(h)? {
+                match probe(addr, &key) {
+                    Ok(st) => {
+                        hit = Some((addr, st));
+                        break;
+                    }
+                    Err(e) => last = Some(e),
+                }
+            }
+            match hit {
+                Some(found) => vec![found],
+                None => return Err(last.unwrap_or_else(|| anyhow!("aucune adresse"))).with_context(|| format!("{h} injoignable")),
+            }
         }
         // Mêmes outils, mêmes chemins, mêmes binaires : on ne délègue qu'à une machine du même système.
         None => find(&key, &my_id, false).into_iter().filter(|(_, s)| s.os == std::env::consts::OS).collect(),
@@ -423,6 +449,9 @@ mod tests {
         assert_eq!(parse_host("127.0.0.1").unwrap(), SocketAddr::from(([127, 0, 0, 1], crate::proto::DEFAULT_PORT)));
         assert_eq!(parse_host(" 127.0.0.1:5000 ").unwrap(), addr(5000));
         assert!(parse_host("127.0.0.1:pas-un-port").is_err());
+        // « localhost » se résout en ::1 et 127.0.0.1 : l'IPv4 passe en premier.
+        let all = parse_host_all("localhost:5000").unwrap();
+        assert!(all[0].is_ipv4(), "IPv4 attendue en premier : {all:?}");
     }
 
     #[test]
