@@ -142,10 +142,8 @@ pub fn monitor() -> Result<Arc<Mutex<Status>>> {
     std::thread::spawn(move || {
         sys.refresh_cpu_usage();
         let mut previous_gpu: Option<f32> = None;
-        let mut next_tick = 0u64;
+        let mut tick: u64 = 0;
         loop {
-            let tick = next_tick;
-            next_tick = next_tick.wrapping_add(1);
             std::thread::sleep(Duration::from_secs(1));
             sys.refresh_cpu_usage();
             let free = free_cores(&sys);
