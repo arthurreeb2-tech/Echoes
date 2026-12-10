@@ -10,10 +10,12 @@ app="$work/Echoes/Echoes.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 lipo -create "$arm" "$intel" -output "$app/Contents/MacOS/Echoes"
 chmod +x "$app/Contents/MacOS/Echoes"
-sed "s/__VERSION__/$version/g" "$here/Info.plist" > "$app/Contents/Info.plist"
 # Icône de l'app (Intel et Apple Silicon : la même), rendue depuis brand/ par brand/rendre.js.
 cp "$here/Echoes.icns" "$app/Contents/Resources/Echoes.icns"
-codesign --force --sign - "$app"
+sed "s/__VERSION__/$version/g" "$here/Info.plist" > "$app/Contents/Info.plist"
+# Signature ad hoc par défaut (CI). Avec ECHOES_SIGN_IDENTITY (ex. un certificat « Apple Development »),
+# l'app garde la même identité d'un build à l'autre : macOS conserve alors l'autorisation « réseau local ».
+codesign --force --timestamp=none --sign "${ECHOES_SIGN_IDENTITY:--}" "$app"
 ln -s /Applications "$work/Echoes/Applications"
 # La même icône pour le volume monté, quand l'outil SetFile (Xcode) est là. Facultatif : un échec
 # ici ne doit jamais bloquer une publication.
